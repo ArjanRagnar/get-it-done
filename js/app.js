@@ -258,8 +258,9 @@ function badges(i){
 }
 function atts(i){
   if (!i.atts.length) return '';
-  return `<div class="atts">${i.atts.map(a => a.type === 'photo' ? `<img src="${a.data}" alt="${esc(a.name)}">`
-    : a.type === 'voice' ? `<div class="voice">🎙 ${a.data ? `<audio controls src="${a.data}"></audio>` : ''}<span>${esc(a.transcript || a.name)}</span></div>`
+  let pk = -1;
+  return `<div class="atts">${i.atts.map(a => a.type === 'photo' ? (pk++, `<button type="button" class="thumb" data-act="lightbox" data-id="${i.id}" data-k="${pk}" aria-label="View photo larger"><img src="${a.data}" alt="${esc(a.name || 'Photo')}"></button>`)
+    : a.type === 'voice' ? voiceHtml(a)
     : a.type === 'email' ? `<div class="email">✉ <span>${esc(a.subject)} · received ${esc(a.date)}</span><a href="${esc(gmailUrl(a))}" target="_blank" rel="noopener">Find in Gmail</a>${a.link ? ` <a href="${esc(a.link)}" target="_blank" rel="noopener">Open link</a>` : ''}</div>`
     : `<div class="lnk">🔗 <a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.label || a.url)}</a></div>`).join('')}</div>`;
 }
@@ -1065,7 +1066,7 @@ function captureModal(kind){
     if (!navigator.mediaDevices || !window.MediaRecorder) { toast('This browser can\'t record audio'); return; }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({audio: true}); recChunks = [];
-      rec = new MediaRecorder(stream); const t0 = Date.now();
+      rec = new MediaRecorder(stream, recOpts()); const t0 = Date.now();
       rec.ondataavailable = e => recChunks.push(e.data);
       rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearInterval(rec._tm); const blob = new Blob(recChunks, {type: rec.mimeType || 'audio/webm'}); rec = null; rb.textContent = '🎙 Record voice note'; rs.textContent = '';
         const r = new FileReader(); r.onload = () => { att.push({type: 'voice', name: 'Voice note', data: r.result, transcript: ''}); draw(); }; r.readAsDataURL(blob); };
@@ -1184,7 +1185,7 @@ async function qbRecord(){
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast('This browser can\'t record audio');
   try {
     const stream = await navigator.mediaDevices.getUserMedia({audio: true}), chunks = [];
-    const r = new MediaRecorder(stream); qbRec = r;
+    const r = new MediaRecorder(stream, recOpts()); qbRec = r;
     r.ondataavailable = e => chunks.push(e.data);
     r.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearTimeout(r._t); const blob = new Blob(chunks, {type: r.mimeType || 'audio/webm'}); qbRec = null;
       const fr = new FileReader(); fr.onload = () => { qb.atts.push({type: 'voice', name: 'Voice note', data: fr.result, transcript: ''}); render(); }; fr.readAsDataURL(blob); };
@@ -1485,6 +1486,39 @@ function moreDetails(){
 }
 document.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.qbf; if (!k) return; qbm[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (k === 'kind' && qbm.kind !== 'work') qbm.proc = ''; if (k === 'kind' || k === 'sched' || k === 'bucket') render(); });
 Object.assign(A, {qbmore: () => { qbm.open = !qbm.open; render(); }});
+
+/* ================= Photo viewer and voice playback ================= */
+function recOpts(){
+  // mp4/AAC plays on iPhone, iPad, Windows and Mac alike; webm does not play on Apple devices.
+  if (window.MediaRecorder && MediaRecorder.isTypeSupported) for (const t of ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/aac', 'audio/webm;codecs=opus', 'audio/webm']) if (MediaRecorder.isTypeSupported(t)) return {mimeType: t};
+  return {};
+}
+function voiceHtml(a){
+  if (!a.data) return `<div class="voice">🎙 <span>${esc(a.transcript || a.name)}</span><span class="note">(audio not kept)</span></div>`;
+  const mime = (a.data.match(/^data:([^;,]+)/) || [])[1] || '', probe = document.createElement('audio');
+  const ok = !mime || probe.canPlayType(mime) !== '';
+  return `<div class="voice wide">🎙 ${ok ? `<audio controls preload="metadata" src="${a.data}"></audio>` : `<span class="note">Recorded on another device in a format this one can't play (${esc(mime.split('/')[1] || mime)}). Play it on the device that recorded it.</span>`}${a.transcript ? `<span>${esc(a.transcript)}</span>` : ''}</div>`;
+}
+let lb = null;
+function openLightbox(id, k){
+  const i = get(id); if (!i) return; const ph = i.atts.filter(a => a.type === 'photo'); if (!ph.length) return;
+  lb = {ph, k: Math.max(0, Math.min(k, ph.length - 1))}; drawLightbox();
+}
+function drawLightbox(){
+  let el = document.getElementById('lb');
+  if (!lb) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'lb'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Photo'); document.body.appendChild(el);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-lb]'); if (b) { e.stopPropagation(); const v = b.dataset.lb; if (v === 'x') { lb = null; } else lb.k = (lb.k + (+v) + lb.ph.length) % lb.ph.length; drawLightbox(); } else if (e.target === el || e.target.classList.contains('lb-stage')) { lb = null; drawLightbox(); } }); }
+  const n = lb.ph.length, a = lb.ph[lb.k];
+  el.innerHTML = `<div class="lb-stage"><img src="${a.data}" alt="${esc(a.name || 'Photo')}"></div>
+    <button type="button" class="lb-x" data-lb="x" aria-label="Close">✕</button>
+    ${n > 1 ? `<button type="button" class="lb-nav l" data-lb="-1" aria-label="Previous photo">‹</button><button type="button" class="lb-nav r" data-lb="1" aria-label="Next photo">›</button><div class="lb-count">${lb.k + 1} / ${n}</div>` : ''}`;
+}
+document.addEventListener('keydown', e => { if (!lb) return; if (e.key === 'Escape') { lb = null; drawLightbox(); } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { lb.k = (lb.k + (e.key === 'ArrowRight' ? 1 : -1) + lb.ph.length) % lb.ph.length; drawLightbox(); } });
+let lbX = null;
+document.addEventListener('touchstart', e => { if (lb && e.target.closest('#lb')) lbX = e.touches[0].clientX; }, {passive: true});
+document.addEventListener('touchend', e => { if (lb && lbX !== null && lb.ph.length > 1) { const dx = e.changedTouches[0].clientX - lbX; if (Math.abs(dx) > 50) { lb.k = (lb.k + (dx < 0 ? 1 : -1) + lb.ph.length) % lb.ph.length; drawLightbox(); } } lbX = null; });
+Object.assign(A, {lightbox: d => openLightbox(d.id, +d.k)});
 
 boot();
 })();
