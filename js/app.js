@@ -950,7 +950,7 @@ const dshort = t => new Date(t).toLocaleDateString(undefined, {weekday: 'short',
 function entriesIn(from, to, bucketId){
   const out = [];
   tops().filter(live).forEach(i => {
-    if (bucketId !== undefined && i.bucket !== bucketId) return;
+    if (bucketId !== undefined && (typeof bucketId === 'function' ? !bucketId(i) : i.bucket !== bucketId)) return;
     const s = i.sched;
     if (s) {
       let t = s.at, g = 0;
@@ -967,9 +967,9 @@ function entriesIn(from, to, bucketId){
   return out.sort((a, b) => a.t - b.t);
 }
 function railHtml(){
-  const T = tops().filter(i => open_(i) && !i.bucket), u = T.filter(i => i.urgent), n = T.filter(i => !i.urgent);
+  const T = tops().filter(i => open_(i) && unsorted(i)), u = T.filter(i => i.urgent), n = T.filter(i => !i.urgent), U = gMode() === 'process' ? 'No process' : 'Unbucketed';
   const sec = (t, arr, cls) => `<section class="rail"><div class="rail-h ${cls}"><h2>${t}</h2><b>${arr.length}</b></div>${arr.map(i => mchip(i, {meta: i.expl.trim() ? '' : 'Needs explanation'})).join('') || '<span class="empty-s">Nothing here</span>'}</section>`;
-  return `<div class="rails" role="region" aria-label="Unbucketed">${sec('Unbucketed · urgent', u, 'u')}${sec('Unbucketed', n, '')}</div>`;
+  return `<div class="rails" role="region" aria-label="${U}">${sec(U + ' · urgent', u, 'u')}${sec(U, n, '')}</div>`;
 }
 function vBoard(){
   if (window.matchMedia('(max-width: 820px)').matches) return vBoardMobile();
@@ -981,40 +981,40 @@ function vBoard(){
       <label class="note">Show <select data-act="weeks">${[4, 6, 13].map(n => `<option value="${n}" ${S.ui.weeks === n ? 'selected' : ''}>${n === 13 ? 'Quarter' : n + ' weeks'}</option>`).join('')}</select></label></div>
     ${W.map(w => { const d = new Date(w), m = d.getMonth(), show = m !== lastMonth; lastMonth = m; const e = new Date(w + 6 * DAY);
       return `<div class="wk-h ${w === cur ? 'cur' : ''}"><span class="mo">${show ? d.toLocaleDateString(undefined, {month: 'short', year: m === 0 || W[0] === w ? 'numeric' : undefined}) : '&#160;'}</span><b>W${isoWeek(w)}${w === cur ? ' · this week' : ''}</b><span class="note">${d.getDate()}–${e.getDate()}</span></div>`; }).join('')}</div>`;
-  const OB = orderedBuckets();
+  const OB = orderedGroups(), PM = gMode() === 'process';
   const lanes = OB.map((b, bi) => {
-    const its = tops().filter(i => open_(i) && i.bucket === b.id && !locked(i)), u = its.filter(i => i.urgent), n = its.filter(i => !i.urgent), tray = u.concat(n);
+    const its = tops().filter(i => open_(i) && inGroup(i, b) && !locked(i)), u = its.filter(i => i.urgent), n = its.filter(i => !i.urgent), tray = u.concat(n);
     const exp = expanded.has('tray-' + b.id), shown = exp ? tray : tray.slice(0, 3);
-    const mine = (S.ui.bsort || 'mine') === 'mine';
-    return `<section class="lane" style="${cols}" aria-label="${esc(b.name)}" data-bdrag="${b.id}" draggable="${mine ? 'true' : 'false'}"><div class="tray"><div class="tray-h"><h3>${mine ? '<span class="grip" title="Drag to move" aria-hidden="true">⠿</span>' : ''}<a href="#" data-act="openb" data-id="${b.id}">${esc(b.name)}</a>${mine ? `<span class="bord"><button type="button" class="tiny" data-act="bup" data-id="${b.id}" aria-label="Move ${esc(b.name)} up" ${bi === 0 ? 'disabled' : ''}>▲</button><button type="button" class="tiny" data-act="bdown" data-id="${b.id}" aria-label="Move ${esc(b.name)} down" ${bi === OB.length - 1 ? 'disabled' : ''}>▼</button></span>` : ''}</h3><span>${u.length ? `<span class="ub">${u.length} urgent</span> ` : ''}<span class="note">${tray.length} to schedule</span></span></div>
+    const mine = (S.ui.bsort || 'mine') === 'mine' && !b.fixed, up = PM ? 'pup' : 'bup', down = PM ? 'pdown' : 'bdown', last = OB.filter(x => !x.fixed).length - 1;
+    return `<section class="lane" style="${cols}" aria-label="${esc(b.name)}" ${PM ? '' : `data-bdrag="${b.id}" draggable="${mine ? 'true' : 'false'}"`}><div class="tray"><div class="tray-h"><h3>${mine && !PM ? '<span class="grip" title="Drag to move" aria-hidden="true">⠿</span>' : ''}${PM ? esc(b.name) : `<a href="#" data-act="openb" data-id="${b.id}">${esc(b.name)}</a>`}${mine ? `<span class="bord"><button type="button" class="tiny" data-act="${up}" data-id="${b.id}" aria-label="Move ${esc(b.name)} up" ${bi === 0 ? 'disabled' : ''}>▲</button><button type="button" class="tiny" data-act="${down}" data-id="${b.id}" aria-label="Move ${esc(b.name)} down" ${bi === last ? 'disabled' : ''}>▼</button></span>` : ''}</h3><span>${u.length ? `<span class="ub">${u.length} urgent</span> ` : ''}<span class="note">${tray.length} to schedule</span></span></div>
       ${shown.map(i => mchip(i, {meta: waiting(i) ? 'Waiting 2+ weeks' : (b.loc && i.place ? place(i.place).name : '')})).join('') || '<span class="empty-s">Nothing waiting</span>'}
       ${tray.length > 3 ? `<a href="#" class="more" data-act="expand" data-id="tray-${b.id}">${exp ? 'Show less' : '+' + (tray.length - 3) + ' more'}</a>` : ''}</div>
-      ${W.map(w => `<div class="cell ${w === cur ? 'cur' : w < cur ? 'past' : ''}">${entriesIn(w, w + 7 * DAY, b.id).map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.meta, label: e.label})).join('')}</div>`).join('')}</section>`;
+      ${W.map(w => `<div class="cell ${w === cur ? 'cur' : w < cur ? 'past' : ''}">${entriesIn(w, w + 7 * DAY, x => inGroup(x, b)).map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.meta, label: e.label})).join('')}</div>`).join('')}</section>`;
   }).join('');
-  return `${captureBar()}<div class="board-top"><div class="bt-l"><h1>Buckets by week</h1><button type="button" class="btn sm" data-act="addbucket">+ New bucket</button><label class="note">Order <select data-act="bsort">${[['mine', 'My order'], ['az', 'A to Z'], ['waiting', 'Most to schedule'], ['urgent', 'Most urgent']].map(([v, l]) => `<option value="${v}" ${(S.ui.bsort || 'mine') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="legend">${ic('task')}Task ${ic('event')}Event ${ic('appt')}Appointment ${ic('deleg')}Delegated ${ic('done')}Done <span class="udot"></span>Urgent</div></div>
+  return `${captureBar()}<div class="board-top"><div class="bt-l"><div class="seg2 sm" role="group" aria-label="Group the dashboard by"><button type="button" class="${PM ? '' : 'on'}" data-act="gmode" data-v="bucket">Buckets</button><button type="button" class="${PM ? 'on' : ''}" data-act="gmode" data-v="process">Processes</button></div><h1>${PM ? 'Processes' : 'Buckets'} by week</h1><button type="button" class="btn sm" data-act="${PM ? 'addproc' : 'addbucket'}">+ New ${PM ? 'process' : 'bucket'}</button><label class="note">Order <select data-act="bsort">${[['mine', 'My order'], ['az', 'A to Z'], ['waiting', 'Most to schedule'], ['urgent', 'Most urgent']].map(([v, l]) => `<option value="${v}" ${(S.ui.bsort || 'mine') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="legend">${ic('task')}Task ${ic('event')}Event ${ic('appt')}Appointment ${ic('deleg')}Delegated ${ic('done')}Done <span class="udot"></span>Urgent</div></div>
   <div class="board-wrap">${railHtml()}<div class="board"><div style="min-width:${280 + 128 * W.length}px">${head}${lanes}</div></div></div>`;
 }
 function vBoardMobile(){
   const mv = S.ui.mview || 'time';
-  const tog = `<div class="seg2" role="group" aria-label="View"><button type="button" class="${mv === 'time' ? 'on' : ''}" data-act="mview" data-v="time">By time</button><button type="button" class="${mv === 'bucket' ? 'on' : ''}" data-act="mview" data-v="bucket">By bucket</button></div>`;
+  const tog = `<div class="seg2" role="group" aria-label="View"><button type="button" class="${mv === 'time' ? 'on' : ''}" data-act="mview" data-v="time">By time</button><button type="button" class="${mv === 'bucket' ? 'on' : ''}" data-act="mview" data-v="bucket">By ${gMode() === 'process' ? 'process' : 'bucket'}</button></div>`;
   if (mv === 'time') {
     const rng = S.ui.mrange || 'week', start = rng === 'day' ? new Date(new Date(now()).setHours(0, 0, 0, 0)).getTime() + (S.ui.offset || 0) * DAY : monday(now()) + (S.ui.offset || 0) * 7 * DAY;
     const days = rng === 'day' ? [start] : Array.from({length: 7}, (_, k) => start + k * DAY);
-    const bn = i => i.bucket ? bname(i.bucket) : 'Unbucketed';
+    const bn = i => gMode() === 'process' ? (i.personal ? 'Personal' : i.process && proc(i.process) ? proc(i.process).name : 'No process') : (i.bucket ? bname(i.bucket) : 'Unbucketed');
     return `${captureBar()}${tog}<div class="m-bar"><button type="button" class="ibtn" data-act="wk" data-d="-1" aria-label="Earlier">‹</button><b>${rng === 'day' ? fmtD(start) : 'W' + isoWeek(start) + ' · ' + new Date(start).getDate() + '–' + new Date(start + 6 * DAY).getDate() + ' ' + new Date(start + 6 * DAY).toLocaleDateString(undefined, {month: 'short'})}</b><button type="button" class="ibtn" data-act="wk" data-d="1" aria-label="Later">›</button>
       <span class="spacer"></span><button type="button" class="chip ${rng === 'week' ? 'on' : ''}" data-act="mrange" data-v="week">Week</button><button type="button" class="chip ${rng === 'day' ? 'on' : ''}" data-act="mrange" data-v="day">Day</button></div>
       ${days.map(d => { const es = entriesIn(d, d + DAY), today = d === new Date(new Date(now()).setHours(0, 0, 0, 0)).getTime();
         return `<div class="m-day ${today ? 'cur' : ''}"><div class="m-dh">${fmtD(d)}${today ? ' · today' : ''}</div>${es.map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.kind === 'task' || e.kind === 'deleg' ? e.meta.replace(/^.*?·\s?/, '') : tfmt(e.t), label: e.label, tag: bn(e.i)})).join('') || '<span class="empty-s">Nothing scheduled</span>'}</div>`; }).join('')}
       ${railHtml()}`;
   }
-  const bid = S.ui.mbucket && bucket(S.ui.mbucket) ? S.ui.mbucket : '__unb';
-  const tabs = `<nav class="m-tabs" aria-label="Buckets"><button type="button" class="chip ${bid === '__unb' ? 'on' : ''}" data-act="mbucket" data-v="__unb">Unbucketed</button>${orderedBuckets().map(b => `<button type="button" class="chip ${bid === b.id ? 'on' : ''}" data-act="mbucket" data-v="${b.id}">${esc(b.name)}</button>`).join('')}<button type="button" class="chip" data-act="addbucket">+ New bucket</button></nav>`;
+  const MG = orderedGroups(), bid = S.ui.mbucket && MG.some(g => g.id === S.ui.mbucket) ? S.ui.mbucket : '__unb', bg = MG.find(g => g.id === bid);
+  const tabs = `<nav class="m-tabs" aria-label="Buckets"><button type="button" class="chip ${bid === '__unb' ? 'on' : ''}" data-act="mbucket" data-v="__unb">${gMode() === 'process' ? 'No process' : 'Unbucketed'}</button>${MG.map(b => `<button type="button" class="chip ${bid === b.id ? 'on' : ''}" data-act="mbucket" data-v="${b.id}">${esc(b.name)}</button>`).join('')}<button type="button" class="chip" data-act="${gMode() === 'process' ? 'addproc' : 'addbucket'}">+ New ${gMode() === 'process' ? 'process' : 'bucket'}</button></nav>`;
   if (bid === '__unb') return captureBar() + tog + tabs + railHtml();
-  const its = tops().filter(i => open_(i) && i.bucket === bid && !locked(i)), u = its.filter(i => i.urgent), n = its.filter(i => !i.urgent);
+  const its = tops().filter(i => open_(i) && inGroup(i, bg) && !locked(i)), u = its.filter(i => i.urgent), n = its.filter(i => !i.urgent);
   const W = Array.from({length: 6}, (_, k) => monday(now()) + (k - 1) * 7 * DAY);
   return `${captureBar()}${tog}${tabs}<div class="m-sec"><h2 class="u">Urgent, unscheduled <b>${u.length}</b></h2>${u.map(i => mchip(i)).join('') || '<span class="empty-s">None</span>'}</div>
     <div class="m-sec"><h2>Unscheduled <b>${n.length}</b></h2>${n.map(i => mchip(i)).join('') || '<span class="empty-s">None</span>'}</div>
-    <div class="m-sec"><h2>Scheduled &amp; tasks, by week</h2>${W.map(w => `<div class="m-day ${w === monday(now()) ? 'cur' : ''}"><div class="m-dh">W${isoWeek(w)} · ${new Date(w).getDate()}–${new Date(w + 6 * DAY).getDate()} ${new Date(w + 6 * DAY).toLocaleDateString(undefined, {month: 'short'})}</div>${entriesIn(w, w + 7 * DAY, bid).map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.meta, label: e.label})).join('') || '<span class="empty-s">Nothing scheduled</span>'}</div>`).join('')}</div>`;
+    <div class="m-sec"><h2>Scheduled &amp; tasks, by week</h2>${W.map(w => `<div class="m-day ${w === monday(now()) ? 'cur' : ''}"><div class="m-dh">W${isoWeek(w)} · ${new Date(w).getDate()}–${new Date(w + 6 * DAY).getDate()} ${new Date(w + 6 * DAY).toLocaleDateString(undefined, {month: 'short'})}</div>${entriesIn(w, w + 7 * DAY, x => inGroup(x, bg)).map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.meta, label: e.label})).join('') || '<span class="empty-s">Nothing scheduled</span>'}</div>`).join('')}</div>`;
 }
 function renderPanel(){
   const p = $('#panel'); const i = panelId && get(panelId);
@@ -1519,6 +1519,35 @@ let lbX = null;
 document.addEventListener('touchstart', e => { if (lb && e.target.closest('#lb')) lbX = e.touches[0].clientX; }, {passive: true});
 document.addEventListener('touchend', e => { if (lb && lbX !== null && lb.ph.length > 1) { const dx = e.changedTouches[0].clientX - lbX; if (Math.abs(dx) > 50) { lb.k = (lb.k + (dx < 0 ? 1 : -1) + lb.ph.length) % lb.ph.length; drawLightbox(); } } lbX = null; });
 Object.assign(A, {lightbox: d => openLightbox(d.id, +d.k)});
+
+/* ================= Dashboard: group by buckets or processes ================= */
+const gMode = () => (S.ui && S.ui.groupBy) || 'bucket';
+function orderedGroups(){
+  if (gMode() !== 'process') return orderedBuckets();
+  const by = S.ui.bsort || 'mine';
+  let ps = S.processes.filter(p => p.active || tops().some(i => open_(i) && i.process === p.id)).slice();
+  const cnt = g => tops().filter(i => open_(i) && inGroup(i, g) && !locked(i));
+  if (by === 'az') ps.sort((a, b) => a.name.localeCompare(b.name));
+  else if (by === 'waiting') ps.sort((a, b) => cnt(b).length - cnt(a).length);
+  else if (by === 'urgent') ps.sort((a, b) => cnt(b).filter(i => i.urgent).length - cnt(a).filter(i => i.urgent).length || cnt(b).length - cnt(a).length);
+  return ps.concat([{id: '__personal', name: 'Personal', fixed: true}]);
+}
+function inGroup(i, g){
+  if (!g) return false;
+  if (gMode() !== 'process') return i.bucket === g.id;
+  return g.id === '__personal' ? !!i.personal : (!i.personal && i.process === g.id);
+}
+const unsorted = i => gMode() === 'process' ? (!i.process && !i.personal) : !i.bucket;
+function moveProcess(id, dir){
+  const k = S.processes.findIndex(p => p.id === id), j = k + dir;
+  if (k < 0 || j < 0 || j >= S.processes.length) return;
+  const [p] = S.processes.splice(k, 1); S.processes.splice(j, 0, p); S.ui.bsort = 'mine'; save(); render();
+}
+Object.assign(A, {
+  gmode: d => { S.ui.groupBy = d.v; S.ui.mbucket = null; save(); render(); },
+  pup: d => moveProcess(d.id, -1), pdown: d => moveProcess(d.id, 1),
+  addproc: () => modal({title: 'New process', ok: 'Add', body: '<div class="f"><input type="text" id="m-p" placeholder="Name"></div>', onOk: o => { const n = o.querySelector('#m-p').value.trim(); if (!n) return false; S.processes.push({id: uid('r'), name: n, active: true}); commit('Process added'); }})
+});
 
 boot();
 })();

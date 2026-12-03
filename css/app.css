@@ -436,3 +436,4 @@ html[data-theme="dark"] .seg2 button.on{background:var(--card)}
 .lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:64px;border:0;border-radius:12px;background:rgba(255,255,255,.12);color:#fff;font-size:32px;cursor:pointer}
 .lb-nav.l{left:calc(12px + env(safe-area-inset-left))}.lb-nav.r{right:calc(12px + env(safe-area-inset-right))}
 .lb-count{position:absolute;bottom:calc(16px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);color:#fff;font-size:14px;opacity:.8}
+.seg2.sm{margin:0;padding:3px}.seg2.sm button{padding:6px 12px;font-size:13px;flex:none}
