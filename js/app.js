@@ -1521,7 +1521,8 @@ document.addEventListener('touchend', e => { if (lb && lbX !== null && lb.ph.len
 Object.assign(A, {lightbox: d => openLightbox(d.id, +d.k)});
 
 /* ================= Dashboard: group by buckets or processes ================= */
-const gMode = () => (S.ui && S.ui.groupBy) || 'bucket';
+let groupBy = 'bucket'; // not saved: every time the app opens it starts on Buckets
+const gMode = () => groupBy;
 function orderedGroups(){
   if (gMode() !== 'process') return orderedBuckets();
   const by = S.ui.bsort || 'mine';
@@ -1544,7 +1545,7 @@ function moveProcess(id, dir){
   const [p] = S.processes.splice(k, 1); S.processes.splice(j, 0, p); S.ui.bsort = 'mine'; save(); render();
 }
 Object.assign(A, {
-  gmode: d => { S.ui.groupBy = d.v; S.ui.mbucket = null; save(); render(); },
+  gmode: d => { groupBy = d.v; S.ui.mbucket = null; render(); },
   pup: d => moveProcess(d.id, -1), pdown: d => moveProcess(d.id, 1),
   addproc: () => modal({title: 'New process', ok: 'Add', body: '<div class="f"><input type="text" id="m-p" placeholder="Name"></div>', onOk: o => { const n = o.querySelector('#m-p').value.trim(); if (!n) return false; S.processes.push({id: uid('r'), name: n, active: true}); commit('Process added'); }})
 });
