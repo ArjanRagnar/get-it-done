@@ -41,7 +41,7 @@ const tops = () => S.items.filter(i => isTop(i) && i.status !== 'deleted');
 const needsProc = i => !i.process && !i.personal;
 const nextOcc = (t, r) => { const d = new Date(t); if (r === 'daily') d.setDate(d.getDate() + 1); else if (r === 'weekly') d.setDate(d.getDate() + 7); else if (r === 'monthly') d.setMonth(d.getMonth() + 1); else if (r === 'yearly') d.setFullYear(d.getFullYear() + 1); return +d; };
 
-function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} queueSync(); }
+function save(){ stampItems(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} queueSync(); }
 function load(){ try { const r = localStorage.getItem(KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
 function toast(m, act){ const t = $('#toast'); t.innerHTML = ''; t.appendChild(document.createTextNode(m)); t.classList.toggle('act', !!act);
   if (act) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tbtn'; b.textContent = act.label; b.onclick = () => { t.classList.remove('on'); act.fn(); }; t.appendChild(b); }
@@ -890,6 +890,7 @@ function mergeDocs(L, R, B){
   const sl = JSON.stringify(SETTINGS.map(k => L[k])), sb = JSON.stringify(SETTINGS.map(k => B[k]));
   if (sl === sb) SETTINGS.forEach(k => { if (k in R) out[k] = R[k]; });
   out.seq = Math.max(L.seq || 1, R.seq || 1);
+  if (R.stampV && !L.stampV) { out.stampV = R.stampV; out.stampFrom = R.stampFrom; }
   return {doc: out, conflicts: confl};
 }
 async function syncNow(){
@@ -961,7 +962,7 @@ function entriesIn(from, to, bucketId){
         if (s.repeat === 'none' || i.done) break;
       }
     }
-    i.delegates.forEach(d => { const at = (d.sched || {}).at; if (at && at >= from && at < to) out.push({t: at, i, kind: 'deleg', done: d.status === 'Done', over: dOverdue(d),
+    i.delegates.forEach(d => { const at = (d.sched || {}).at; if (at && at >= from && at < to) out.push({t: at, i, pid: d.pid, kind: 'deleg', done: d.status === 'Done', over: dOverdue(d),
       label: `${person(d.pid).name}: ${i.text}`, meta: dOverdue(d) ? `Overdue · ${dshort(at)}` : `Due ${dshort(at)}`}); });
   });
   return out.sort((a, b) => a.t - b.t);
@@ -971,37 +972,14 @@ function railHtml(){
   const sec = (t, arr, cls) => `<section class="rail"><div class="rail-h ${cls}"><h2>${t}</h2><b>${arr.length}</b></div>${arr.map(i => mchip(i, {meta: i.expl.trim() ? '' : 'Needs explanation'})).join('') || '<span class="empty-s">Nothing here</span>'}</section>`;
   return `<div class="rails" role="region" aria-label="${U}">${sec(U + ' · urgent', u, 'u')}${sec(U, n, '')}</div>`;
 }
-function vBoard(){
-  if (window.matchMedia('(max-width: 820px)').matches) return vBoardMobile();
-  const W = weekList(), cur = monday(now());
-  const cols = `grid-template-columns: 280px repeat(${W.length}, minmax(128px, 1fr))`;
-  let lastMonth = -1;
-  const head = `<div class="lane lane-h" style="${cols}"><div class="wk-ctl">
-      <button type="button" class="ibtn" data-act="wk" data-d="-1" aria-label="Earlier weeks">‹</button><button type="button" class="btn" data-act="wk" data-d="0">This week</button><button type="button" class="ibtn" data-act="wk" data-d="1" aria-label="Later weeks">›</button>
-      <label class="note">Show <select data-act="weeks">${[4, 6, 13].map(n => `<option value="${n}" ${S.ui.weeks === n ? 'selected' : ''}>${n === 13 ? 'Quarter' : n + ' weeks'}</option>`).join('')}</select></label></div>
-    ${W.map(w => { const d = new Date(w), m = d.getMonth(), show = m !== lastMonth; lastMonth = m; const e = new Date(w + 6 * DAY);
-      return `<div class="wk-h ${w === cur ? 'cur' : ''}"><span class="mo">${show ? d.toLocaleDateString(undefined, {month: 'short', year: m === 0 || W[0] === w ? 'numeric' : undefined}) : '&#160;'}</span><b>W${isoWeek(w)}${w === cur ? ' · this week' : ''}</b><span class="note">${d.getDate()}–${e.getDate()}</span></div>`; }).join('')}</div>`;
-  const OB = orderedGroups(), PM = gMode() === 'process';
-  const lanes = OB.map((b, bi) => {
-    const its = tops().filter(i => open_(i) && inGroup(i, b) && !locked(i)), u = its.filter(i => i.urgent), n = its.filter(i => !i.urgent), tray = u.concat(n);
-    const exp = expanded.has('tray-' + b.id), shown = exp ? tray : tray.slice(0, 3);
-    const mine = (S.ui.bsort || 'mine') === 'mine' && !b.fixed, up = PM ? 'pup' : 'bup', down = PM ? 'pdown' : 'bdown', last = OB.filter(x => !x.fixed).length - 1;
-    return `<section class="lane" style="${cols}" aria-label="${esc(b.name)}" ${PM ? '' : `data-bdrag="${b.id}" draggable="${mine ? 'true' : 'false'}"`}><div class="tray"><div class="tray-h"><h3>${mine && !PM ? '<span class="grip" title="Drag to move" aria-hidden="true">⠿</span>' : ''}${PM ? esc(b.name) : `<a href="#" data-act="openb" data-id="${b.id}">${esc(b.name)}</a>`}${mine ? `<span class="bord"><button type="button" class="tiny" data-act="${up}" data-id="${b.id}" aria-label="Move ${esc(b.name)} up" ${bi === 0 ? 'disabled' : ''}>▲</button><button type="button" class="tiny" data-act="${down}" data-id="${b.id}" aria-label="Move ${esc(b.name)} down" ${bi === last ? 'disabled' : ''}>▼</button></span>` : ''}</h3><span>${u.length ? `<span class="ub">${u.length} urgent</span> ` : ''}<span class="note">${tray.length} to schedule</span></span></div>
-      ${shown.map(i => mchip(i, {meta: waiting(i) ? 'Waiting 2+ weeks' : (b.loc && i.place ? place(i.place).name : '')})).join('') || '<span class="empty-s">Nothing waiting</span>'}
-      ${tray.length > 3 ? `<a href="#" class="more" data-act="expand" data-id="tray-${b.id}">${exp ? 'Show less' : '+' + (tray.length - 3) + ' more'}</a>` : ''}</div>
-      ${W.map(w => `<div class="cell ${w === cur ? 'cur' : w < cur ? 'past' : ''}">${entriesIn(w, w + 7 * DAY, x => inGroup(x, b)).map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.meta, label: e.label})).join('')}</div>`).join('')}</section>`;
-  }).join('');
-  return `${captureBar()}<div class="board-top"><div class="bt-l"><div class="seg2 sm" role="group" aria-label="Group the dashboard by"><button type="button" class="${PM ? '' : 'on'}" data-act="gmode" data-v="bucket">Buckets</button><button type="button" class="${PM ? 'on' : ''}" data-act="gmode" data-v="process">Processes</button></div><h1>${PM ? 'Processes' : 'Buckets'} by week</h1><button type="button" class="btn sm" data-act="${PM ? 'addproc' : 'addbucket'}">+ New ${PM ? 'process' : 'bucket'}</button><label class="note">Order <select data-act="bsort">${[['mine', 'My order'], ['az', 'A to Z'], ['waiting', 'Most to schedule'], ['urgent', 'Most urgent']].map(([v, l]) => `<option value="${v}" ${(S.ui.bsort || 'mine') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="legend">${ic('task')}Task ${ic('event')}Event ${ic('appt')}Appointment ${ic('deleg')}Delegated ${ic('done')}Done <span class="udot"></span>Urgent</div></div>
-  <div class="board-wrap">${railHtml()}<div class="board"><div style="min-width:${280 + 128 * W.length}px">${head}${lanes}</div></div></div>`;
-}
 function vBoardMobile(){
-  const mv = S.ui.mview || 'time';
-  const tog = `<div class="seg2" role="group" aria-label="View"><button type="button" class="${mv === 'time' ? 'on' : ''}" data-act="mview" data-v="time">By time</button><button type="button" class="${mv === 'bucket' ? 'on' : ''}" data-act="mview" data-v="bucket">By ${gMode() === 'process' ? 'process' : 'bucket'}</button></div>`;
+  const mv = 'time';
+  const tog = dTop(true);
   if (mv === 'time') {
     const rng = S.ui.mrange || 'week', start = rng === 'day' ? new Date(new Date(now()).setHours(0, 0, 0, 0)).getTime() + (S.ui.offset || 0) * DAY : monday(now()) + (S.ui.offset || 0) * 7 * DAY;
     const days = rng === 'day' ? [start] : Array.from({length: 7}, (_, k) => start + k * DAY);
     const bn = i => gMode() === 'process' ? (i.personal ? 'Personal' : i.process && proc(i.process) ? proc(i.process).name : 'No process') : (i.bucket ? bname(i.bucket) : 'Unbucketed');
-    return `${captureBar()}${tog}<div class="m-bar"><button type="button" class="ibtn" data-act="wk" data-d="-1" aria-label="Earlier">‹</button><b>${rng === 'day' ? fmtD(start) : 'W' + isoWeek(start) + ' · ' + new Date(start).getDate() + '–' + new Date(start + 6 * DAY).getDate() + ' ' + new Date(start + 6 * DAY).toLocaleDateString(undefined, {month: 'short'})}</b><button type="button" class="ibtn" data-act="wk" data-d="1" aria-label="Later">›</button>
+    return `${tog}<div class="m-bar"><button type="button" class="ibtn" data-act="wk" data-d="-1" aria-label="Earlier">‹</button><b>${rng === 'day' ? fmtD(start) : 'W' + isoWeek(start) + ' · ' + new Date(start).getDate() + '–' + new Date(start + 6 * DAY).getDate() + ' ' + new Date(start + 6 * DAY).toLocaleDateString(undefined, {month: 'short'})}</b><button type="button" class="ibtn" data-act="wk" data-d="1" aria-label="Later">›</button>
       <span class="spacer"></span><button type="button" class="chip ${rng === 'week' ? 'on' : ''}" data-act="mrange" data-v="week">Week</button><button type="button" class="chip ${rng === 'day' ? 'on' : ''}" data-act="mrange" data-v="day">Day</button></div>
       ${days.map(d => { const es = entriesIn(d, d + DAY), today = d === new Date(new Date(now()).setHours(0, 0, 0, 0)).getTime();
         return `<div class="m-day ${today ? 'cur' : ''}"><div class="m-dh">${fmtD(d)}${today ? ' · today' : ''}</div>${es.map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.kind === 'task' || e.kind === 'deleg' ? e.meta.replace(/^.*?·\s?/, '') : tfmt(e.t), label: e.label, tag: bn(e.i)})).join('') || '<span class="empty-s">Nothing scheduled</span>'}</div>`; }).join('')}
@@ -1538,17 +1516,139 @@ function inGroup(i, g){
   if (gMode() !== 'process') return i.bucket === g.id;
   return g.id === '__personal' ? !!i.personal : (!i.personal && i.process === g.id);
 }
-const unsorted = i => gMode() === 'process' ? (!i.process && !i.personal) : !i.bucket;
+const unsorted = i => gMode() === 'process' ? (!i.process && !i.personal) : !i.bucket; // People mode uses buckets for the side lists
 function moveProcess(id, dir){
   const k = S.processes.findIndex(p => p.id === id), j = k + dir;
   if (k < 0 || j < 0 || j >= S.processes.length) return;
   const [p] = S.processes.splice(k, 1); S.processes.splice(j, 0, p); S.ui.bsort = 'mine'; save(); render();
 }
 Object.assign(A, {
-  gmode: d => { groupBy = d.v; S.ui.mbucket = null; render(); },
+  gmode: d => { groupBy = d.v; S.ui.mbucket = null; dSel = null; dOpen = null; render(); },
   pup: d => moveProcess(d.id, -1), pdown: d => moveProcess(d.id, 1),
   addproc: () => modal({title: 'New process', ok: 'Add', body: '<div class="f"><input type="text" id="m-p" placeholder="Name"></div>', onOk: o => { const n = o.querySelector('#m-p').value.trim(); if (!n) return false; S.processes.push({id: uid('r'), name: n, active: true}); commit('Process added'); }})
 });
+
+/* ================= Dashboard boxes (v0.5) ================= */
+let dSel = null, dOpen = null;
+const PERIODS = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['tm', 'This month'], ['lm', 'Last month'], ['tq', 'This quarter'], ['ty', 'This year'], ['all', 'All time'], ['c', 'Custom dates…']];
+function dBounds(){
+  const p = S.ui.dper || '30', n = new Date(now()), d0 = new Date(n); d0.setHours(0, 0, 0, 0); const end = +d0 + DAY;
+  if (p === '7' || p === '30' || p === '90') return [end - +p * DAY, end];
+  if (p === 'tm') return [+new Date(n.getFullYear(), n.getMonth(), 1), end];
+  if (p === 'lm') return [+new Date(n.getFullYear(), n.getMonth() - 1, 1), +new Date(n.getFullYear(), n.getMonth(), 1)];
+  if (p === 'tq') return [+new Date(n.getFullYear(), Math.floor(n.getMonth() / 3) * 3, 1), end];
+  if (p === 'ty') return [+new Date(n.getFullYear(), 0, 1), end];
+  if (p === 'c' && S.ui.dfrom && S.ui.dto) { const a = parseDay(S.ui.dfrom), b = parseDay(S.ui.dto); return [new Date(a).setHours(0, 0, 0, 0), new Date(b).setHours(0, 0, 0, 0) + DAY]; }
+  return [0, Infinity];
+}
+const inP = t => { if (!(t > 0)) return false; const [a, b] = dBounds(); return t >= a && t < b; };
+const avgD = a => a.length ? (a.reduce((s, x) => s + x, 0) / a.length / DAY) : null;
+const dTxt = v => v === null ? '–' : (v < 10 ? v.toFixed(1) : Math.round(v)) + (v === 1 ? ' day' : ' days');
+const ownOver = i => open_(i) && i.sched && !i.ownDone && !(i.sched.type !== 'task' && i.sched.repeat !== 'none') && ownEnd(i.sched) < now();
+const sortedAt = i => Math.min(...[i.firstBucketedAt, i.procAt].filter(x => x > 0)) || 0;
+/* Three dates are recorded the first time something happens to an item: explanation added, process given, first scheduled.
+   (Bucket date and done date were already recorded.) Items that existed before v0.5 get 0, meaning "not known", and are left out of the averages. */
+function stampItems(){
+  if (!S || !S.items) return;
+  const first = !S.stampV, t = first ? 0 : now();
+  S.items.forEach(i => {
+    if (i.explAt === undefined && (i.expl || '').trim()) i.explAt = t;
+    if (i.procAt === undefined && (i.process || i.personal)) i.procAt = t;
+    if (i.schedAt === undefined && (i.sched || (i.delegates || []).some(d => d.sched))) i.schedAt = t;
+  });
+  if (first) S.stampFrom = fmtD(now());
+  S.stampV = 1;
+}
+function dBoxes(){
+  const M = gMode();
+  if (M === 'person') return [{id: '__me', name: 'Me', sub: 'not delegated', me: true}].concat(S.people.filter(p => !p.deleted).map(p => ({id: p.id, name: p.name, sub: 'delegated', person: true})));
+  return [{id: '__un', name: M === 'process' ? 'No process' : 'Unbucketed', sub: 'needs sorting', uns: true}]
+    .concat(orderedGroups().map(g => Object.assign({}, g, {sub: M === 'process' ? (g.id === '__personal' ? 'personal' : 'process') : 'bucket'})));
+}
+const boxHas = (b, i) => b.uns ? unsorted(i) : b.me ? (!i.delegates.length || !!i.sched) : b.person ? i.delegates.some(d => d.pid === b.id) : inGroup(i, b);
+function dStats(b){
+  const all = tops().filter(i => live(i) && boxHas(b, i)), op = all.filter(open_);
+  if (b.person) {
+    const ds = []; all.forEach(i => i.delegates.forEach(d => { if (d.pid === b.id) ds.push({i, d}); }));
+    const od = ds.filter(x => x.d.status !== 'Done' && open_(x.i)), done = ds.filter(x => x.d.status === 'Done' && x.d.sched && inP(x.d.doneAt)), late = done.filter(x => x.d.doneAt > dayEnd(x.d.sched.at));
+    return {nums: [[od.length, 'open'], [od.filter(x => dOverdue(x.d)).length, 'past due', 1], [od.filter(x => !x.d.sched && !x.d.planned).length, 'no date']],
+      foot: done.length ? `${Math.round(100 * (done.length - late.length) / done.length)}% on time · late by ${dTxt(avgD(late.map(x => x.d.doneAt - dayEnd(x.d.sched.at))) || 0)} avg` : 'Nothing done in this period'};
+  }
+  if (b.uns) {
+    const old = op.length ? Math.max(...op.map(i => now() - i.created)) / DAY : 0;
+    return {nums: [[op.length, 'to sort'], [op.filter(i => i.urgent).length, 'urgent', 1], [op.length ? Math.floor(old) + 'd' : '–', 'oldest']],
+      foot: `Give these a ${gMode() === 'process' ? 'process' : 'bucket'}`};
+  }
+  const toS = op.filter(i => !locked(i)).length, sc = avgD(all.filter(i => inP(i.schedAt)).map(i => i.schedAt - i.created));
+  return {nums: [[op.length, 'open'], [op.filter(i => i.urgent).length, 'urgent', 1], [op.filter(i => ownOver(i) || i.delegates.some(dOverdue)).length, 'past due', 1]],
+    foot: `${toS} to schedule · ${sc === null ? 'no scheduling yet' : 'avg ' + dTxt(sc) + ' to schedule'}`};
+}
+function dBox(b, on, act){
+  const s = dStats(b);
+  return `<button type="button" class="dbox ${on ? 'on' : ''} ${b.uns ? 'uns' : ''}" data-act="${act}" data-id="${b.id}" aria-pressed="${on}"><span class="dbh"><b>${esc(b.name)}</b><span>${b.sub}</span></span>
+    <span class="dnums">${s.nums.map(([v, k, red]) => `<span><b class="${red && v ? 'red' : ''}">${v}</b>${k}</span>`).join('')}</span><span class="dfoot">${s.foot}</span></button>`;
+}
+function dWaiting(b){
+  if (b.person) { const out = []; tops().filter(open_).forEach(i => i.delegates.forEach(d => { if (d.pid === b.id && d.status !== 'Done' && !d.sched) out.push({i, d}); }));
+    return out.map(x => mchip(x.i, {kind: 'deleg', meta: x.d.planned ? 'Planned ' + dshort(x.d.planned.at) + ' · needs a bucket' : 'No date yet'})); }
+  const its = tops().filter(i => open_(i) && boxHas(b, i) && (b.uns || !locked(i))).sort((x, y) => y.urgent - x.urgent || x.created - y.created);
+  return its.map(i => mchip(i, {meta: !i.expl.trim() ? 'Needs explanation' : waiting(i) ? 'Waiting 2+ weeks' : (i.urgent ? 'Urgent' : '')}));
+}
+function dDetail(b, phone){
+  const cur = monday(now()), W = Array.from({length: 4}, (_, k) => cur + ((S.ui.offset || 0) - 1 + k) * 7 * DAY), wt = dWaiting(b);
+  const PM = gMode() === 'process', real = !b.uns && !b.me && !b.person && !b.fixed, grp = orderedGroups().filter(x => !x.fixed), k = grp.findIndex(x => x.id === b.id);
+  const tools = `${real ? `<button type="button" class="tiny" data-act="${PM ? 'pup' : 'bup'}" data-id="${b.id}" aria-label="Move ${esc(b.name)} up" ${k <= 0 ? 'disabled' : ''}>▲</button><button type="button" class="tiny" data-act="${PM ? 'pdown' : 'bdown'}" data-id="${b.id}" aria-label="Move ${esc(b.name)} down" ${k === grp.length - 1 ? 'disabled' : ''}>▼</button>` : ''}
+    ${real && !PM ? `<button type="button" class="btn sm" data-act="openb" data-id="${b.id}">Open bucket</button>` : ''}${phone ? `<button type="button" class="btn sm" data-act="dopen" data-id="${b.id}">Close</button>` : ''}`;
+  const weeks = W.map(w => { const es = entriesIn(w, w + 7 * DAY, i => boxHas(b, i)).filter(e => b.person ? e.kind === 'deleg' && e.pid === b.id : b.me ? e.kind !== 'deleg' : true);
+    const lab = w === cur ? 'this week' : w === cur - 7 * DAY ? 'last week' : w === cur + 7 * DAY ? 'next week' : '';
+    return `<div class="dcol ${w === cur ? 'cur' : ''}"><h4>W${isoWeek(w)}${lab ? ' · ' + lab : ''} <span>${new Date(w).getDate()}–${new Date(w + 6 * DAY).getDate()} ${new Date(w + 6 * DAY).toLocaleDateString(undefined, {month: 'short'})}</span></h4>${es.map(e => mchip(e.i, {kind: e.kind, done: e.done, over: e.over, rep: e.rep, meta: e.meta, label: b.person ? e.i.text : e.label})).join('') || '<span class="empty-s">Nothing</span>'}</div>`; }).join('');
+  return `<div class="dpane ${phone ? 'ph' : ''}"><div class="dph"><div><h2>${esc(b.name)}</h2><span class="note">${b.sub}</span></div><div class="dtools">${tools}</div></div>
+    <div class="dwk"><button type="button" class="ibtn" data-act="wk" data-d="-1" aria-label="Earlier weeks">‹</button><button type="button" class="btn sm" data-act="wk" data-d="0">This week</button><button type="button" class="ibtn" data-act="wk" data-d="1" aria-label="Later weeks">›</button></div>
+    <div class="dcols"><div class="dcol wt"><h4>${b.person ? 'No date yet' : b.uns ? 'To sort' : 'Waiting to schedule'} · ${wt.length}</h4>${wt.join('') || '<span class="empty-s">Nothing waiting</span>'}</div>${weeks}</div></div>`;
+}
+function dSpeed(){
+  const T = tops().filter(live), op = T.filter(open_);
+  const ex = avgD(T.filter(i => inP(i.explAt)).map(i => i.explAt - i.created)), so = avgD(T.filter(i => inP(sortedAt(i))).map(i => sortedAt(i) - i.created));
+  const sc = avgD(T.filter(i => inP(i.schedAt)).map(i => i.schedAt - i.created)), dn = avgD(T.filter(i => i.done && inP(i.done.at)).map(i => i.done.at - i.created));
+  const late = []; T.forEach(i => { if (i.done && inP(i.done.at) && i.sched && i.sched.type === 'task' && i.done.at > dayEnd(i.sched.at)) late.push(i.done.at - dayEnd(i.sched.at));
+    i.delegates.forEach(d => { if (d.status === 'Done' && d.sched && inP(d.doneAt) && d.doneAt > dayEnd(d.sched.at)) late.push(d.doneAt - dayEnd(d.sched.at)); }); });
+  const over = []; op.forEach(i => { if (ownOver(i)) over.push(now() - ownEnd(i.sched)); i.delegates.forEach(d => { if (dOverdue(d)) over.push(now() - dayEnd(d.sched.at)); }); });
+  const wt = op.filter(i => !locked(i)).sort((a, b) => a.created - b.created)[0];
+  const rs = T.filter(i => inP(i.schedAt) || (i.done && inP(i.done.at))), rpi = rs.length ? (rs.reduce((s, i) => s + i.reschedules + i.delegates.reduce((t, d) => t + d.reschedules, 0), 0) / rs.length).toFixed(1) : '–';
+  const k = (v, l, red) => `<div><b class="${red ? 'red' : ''}">${v}</b><span>${l}</span></div>`;
+  return `<section class="dspeed" aria-label="Speed"><h2>Speed <span class="note">· ${esc(dPerLabel())}</span></h2><div class="dsg">
+    ${k(dTxt(ex), 'Logged → explanation')}${k(dTxt(so), 'Logged → bucket or process')}${k(dTxt(sc), 'Logged → first scheduled')}${k(dTxt(dn), 'Logged → done')}
+    ${k(late.length ? dTxt(avgD(late)) : '–', 'Late by, when late')}${k(`${over.length}${over.length ? ' · ' + dTxt(over.reduce((s, x) => s + x, 0) / DAY) : ''}`, 'Past due now · total days over', over.length)}
+    ${k(wt ? dTxt((now() - wt.created) / DAY) : '–', wt ? 'Waiting longest (' + esc(wt.text.slice(0, 40)) + ')' : 'Waiting longest')}${k(rpi, 'Reschedules per item')}</div>
+    <p class="note">Times count from when an item was logged. Explanations, processes and first schedules from before ${esc(S.stampFrom || 'this update')} weren't timed, so they're left out.</p></section>`;
+}
+function dPerLabel(){ const p = S.ui.dper || '30'; if (p === 'c') return S.ui.dfrom && S.ui.dto ? `${fmtD(parseDay(S.ui.dfrom))} – ${fmtD(parseDay(S.ui.dto))}` : 'Custom dates (pick both)'; return PERIODS.find(x => x[0] === p)[1]; }
+function dTop(phone){
+  const M = gMode(), mv = S.ui.mv2 || 'boxes';
+  return `${captureBar()}${phone ? `<div class="seg2" role="group" aria-label="View"><button type="button" class="${mv === 'boxes' ? 'on' : ''}" data-act="mv2" data-v="boxes">Boxes</button><button type="button" class="${mv === 'time' ? 'on' : ''}" data-act="mv2" data-v="time">By time</button></div>` : ''}
+  <div class="board-top"><div class="bt-l"><div class="seg2 sm" role="group" aria-label="Group the dashboard by">${[['bucket', 'Buckets'], ['process', 'Processes'], ['person', 'People']].map(([v, l]) => `<button type="button" class="${M === v ? 'on' : ''}" data-act="gmode" data-v="${v}">${l}</button>`).join('')}</div>
+    ${phone && mv === 'time' ? '' : `<label class="note">Period <select data-act="dper">${PERIODS.map(([v, l]) => `<option value="${v}" ${(S.ui.dper || '30') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${(S.ui.dper || '30') === 'c' ? `<label class="note">From <input type="date" data-act="dfrom" value="${S.ui.dfrom || ''}"></label><label class="note">To <input type="date" data-act="dto" value="${S.ui.dto || ''}"></label>` : ''}`}
+    ${M === 'person' ? '' : `<label class="note">Order <select data-act="bsort">${[['mine', 'My order'], ['az', 'A to Z'], ['waiting', 'Most to schedule'], ['urgent', 'Most urgent']].map(([v, l]) => `<option value="${v}" ${(S.ui.bsort || 'mine') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <button type="button" class="btn sm" data-act="${M === 'process' ? 'addproc' : 'addbucket'}">+ New ${M === 'process' ? 'process' : 'bucket'}</button>`}</div></div>`;
+}
+function vBoard(){
+  const phone = window.matchMedia('(max-width: 600px)').matches;
+  if (phone && S.ui.mv2 === 'time') return vBoardMobile();
+  const B = dBoxes();
+  if (phone) {
+    const list = gMode() === 'person' ? B : B.filter(b => !b.uns);
+    return `${dTop(true)}${gMode() === 'person' ? '' : railHtml()}<div class="dlist ph">${list.map(b => dBox(b, dOpen === b.id, 'dopen') + (dOpen === b.id ? dDetail(b, true) : '')).join('')}</div>${dSpeed()}`;
+  }
+  if (!B.some(b => b.id === dSel)) { const un = B.find(b => b.uns); dSel = un && dStats(un).nums[0][0] ? un.id : (B.find(b => !b.uns) || B[0]).id; }
+  return `${dTop(false)}<div class="dsplit"><div class="dlist" role="list">${B.map(b => dBox(b, dSel === b.id, 'dsel')).join('')}</div>${dDetail(B.find(b => b.id === dSel), false)}</div>${dSpeed()}`;
+}
+Object.assign(A, {
+  dsel: d => { dSel = d.id; render(); },
+  dopen: d => { dOpen = dOpen === d.id ? null : d.id; render(); if (dOpen) setTimeout(() => { const x = document.querySelector('.dbox.on'); x && x.scrollIntoView({block: 'nearest'}); }, 0); },
+  mv2: d => { S.ui.mv2 = d.v; S.ui.offset = 0; save(); render(); }
+});
+document.addEventListener('change', e => { const a = e.target.dataset && e.target.dataset.act; if (a === 'dper' || a === 'dfrom' || a === 'dto') { S.ui[a] = e.target.value; save(); render(); } });
 
 boot();
 })();
