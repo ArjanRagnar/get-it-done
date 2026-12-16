@@ -469,3 +469,4 @@ html[data-theme="dark"] .seg2 button.on{background:var(--card)}
 @media (max-width:1000px){.dsplit{grid-template-columns:250px minmax(0,1fr)}}
 @media (max-width:600px){.dcols{grid-template-columns:1fr}.dpane.ph{margin-bottom:2px}.board-top .bt-l{width:100%}}
 html[data-theme="dark"] .seg2{background:var(--paper)}
+.chips input[type=date]{border:1px solid var(--line);border-radius:9px;padding:4px 6px;background:var(--card);margin-left:4px}

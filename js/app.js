@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const DAY = 864e5, KEY = 'gid-doc', BASEKEY = 'gid-base', METAKEY = 'gid-meta', CONFKEY = 'gid-conflicts', C = window.GID_CONFIG;
-let S, view = 'board', panelId = null, conflicts = [], syncState = 'local', syncTimer = null, syncing = false, lastSyncAt = 0, filter = 'all', openBucket = null, logTab = 'items', period = 'month', doneFilter = {period: 'all', proc: ''};
+let S, view = 'board', panelId = null, conflicts = [], syncState = 'local', syncTimer = null, syncing = false, lastSyncAt = 0, filter = 'all', openBucket = null, logTab = 'items', period = 'month', doneFilter = {period: 'today', proc: '', from: '', to: ''};
 const sel = new Set(), expanded = new Set(), moreOpen = new Set(), askedPast = new Set();
 let pending = [];
 
@@ -440,14 +440,24 @@ function vDone(){
   const its = tops().filter(i => live(i) && i.done).filter(i => {
     if (doneFilter.proc === '__personal' && !i.personal) return false;
     if (doneFilter.proc && doneFilter.proc !== '__personal' && i.process !== doneFilter.proc) return false;
-    if (doneFilter.period === 'week') return now() - i.done.at < 7 * DAY;
-    if (doneFilter.period === 'month') return now() - i.done.at < 31 * DAY;
-    return true;
+    const [a, b] = doneRange(); return i.done.at >= a && i.done.at < b;
   }).sort((a, b) => b.done.at - a.done.at);
+  const [ra, rb] = doneRange(), rng = doneFilter.period === 'custom' && !(doneFilter.from && doneFilter.to) ? 'Pick both dates' : fmtD(ra) + (rb - ra > DAY ? ' – ' + fmtD(rb - 1) : '');
   return `<div class="head"><div><h1>Done</h1><p>Kept forever. Reopening puts an item back in its bucket, unscheduled.</p></div></div>
-  <div class="chips">${[['all', 'All time'], ['week', 'Last 7 days'], ['month', 'Last 31 days']].map(([k, l]) => `<button class="chip ${doneFilter.period === k ? 'on' : ''}" data-act="dfper" data-p="${k}">${l}</button>`).join('')}
-  <select data-act="dfproc" style="border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:transparent"><option value="">All processes</option>${S.processes.map(p => `<option value="${p.id}" ${doneFilter.proc === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__personal" ${doneFilter.proc === '__personal' ? 'selected' : ''}>Personal</option></select></div>
-  <div class="list">${its.map(i => card(i)).join('') || '<div class="empty">Nothing done in this view yet.</div>'}</div>`;
+  <div class="chips">${[['today', 'Today'], ['yest', 'Yesterday'], ['lweek', 'Last week'], ['month', 'Last 31 days'], ['custom', 'Custom dates']].map(([k, l]) => `<button class="chip ${doneFilter.period === k ? 'on' : ''}" data-act="dfper" data-p="${k}">${l}</button>`).join('')}
+  <select data-act="dfproc" style="border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:transparent"><option value="">All processes</option>${S.processes.map(p => `<option value="${p.id}" ${doneFilter.proc === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__personal" ${doneFilter.proc === '__personal' ? 'selected' : ''}>Personal</option></select>
+  ${doneFilter.period === 'custom' ? `<label class="note">From <input type="date" data-act="dffrom" value="${doneFilter.from}"></label><label class="note">To <input type="date" data-act="dfto" value="${doneFilter.to}"></label>` : ''}</div>
+  <p class="note">${rng} · ${its.length} done</p>
+  <div class="list">${its.map(i => card(i)).join('') || '<div class="empty">Nothing done in this view.</div>'}</div>`;
+}
+function doneRange(){
+  const t0 = new Date(now()); t0.setHours(0, 0, 0, 0); const today = +t0, p = doneFilter.period;
+  if (p === 'today') return [today, today + DAY];
+  if (p === 'yest') return [today - DAY, today];
+  if (p === 'lweek') { const m = monday(now()); return [m - 7 * DAY, m]; }
+  if (p === 'month') return [today - 30 * DAY, today + DAY];
+  if (doneFilter.from && doneFilter.to) { const a = new Date(parseDay(doneFilter.from)).setHours(0, 0, 0, 0), b = new Date(parseDay(doneFilter.to)).setHours(0, 0, 0, 0) + DAY; return a <= b ? [a, b] : [b - DAY, a + DAY]; }
+  return [0, Infinity];
 }
 function vPeople(){
   const stats = p => {
@@ -860,6 +870,7 @@ document.addEventListener('change', async e => {
   if (a === 'move' && t.value) commit(moveItems([t.dataset.id], t.value === '__dump' ? null : t.value));
   else if (a === 'bulkmove' && t.value) { const m = moveItems([...sel], t.value); sel.clear(); commit(m); }
   else if (a === 'dfproc') { doneFilter.proc = t.value; render(); }
+  else if (a === 'dffrom' || a === 'dfto') { doneFilter[a === 'dffrom' ? 'from' : 'to'] = t.value; render(); }
   else if (a === 'capfile') { const k = [$('#cap').value, $('#capx').value]; for (const f of t.files) { const x = await readFile(f); if (x) pending.push(x); } render(); $('#cap').value = k[0]; $('#capx').value = k[1]; }
 });
 /* ================= Stage 1: sync with Google Drive ================= */
