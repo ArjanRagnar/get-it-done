@@ -442,9 +442,9 @@ function vDone(){
     if (doneFilter.proc && doneFilter.proc !== '__personal' && i.process !== doneFilter.proc) return false;
     const [a, b] = doneRange(); return i.done.at >= a && i.done.at < b;
   }).sort((a, b) => b.done.at - a.done.at);
-  const [ra, rb] = doneRange(), rng = doneFilter.period === 'custom' && !(doneFilter.from && doneFilter.to) ? 'Pick both dates' : fmtD(ra) + (rb - ra > DAY ? ' – ' + fmtD(rb - 1) : '');
+  const [ra, rb] = doneRange(), rng = doneFilter.period === 'all' ? 'All time' : doneFilter.period === 'custom' && !(doneFilter.from && doneFilter.to) ? 'Pick both dates' : fmtD(ra) + (rb - ra > DAY ? ' – ' + fmtD(rb - 1) : '');
   return `<div class="head"><div><h1>Done</h1><p>Kept forever. Reopening puts an item back in its bucket, unscheduled.</p></div></div>
-  <div class="chips">${[['today', 'Today'], ['yest', 'Yesterday'], ['lweek', 'Last week'], ['month', 'Last 31 days'], ['custom', 'Custom dates']].map(([k, l]) => `<button class="chip ${doneFilter.period === k ? 'on' : ''}" data-act="dfper" data-p="${k}">${l}</button>`).join('')}
+  <div class="chips">${[['today', 'Today'], ['yest', 'Yesterday'], ['lweek', 'Last week'], ['month', 'Last 31 days'], ['all', 'All time'], ['custom', 'Custom dates']].map(([k, l]) => `<button class="chip ${doneFilter.period === k ? 'on' : ''}" data-act="dfper" data-p="${k}">${l}</button>`).join('')}
   <select data-act="dfproc" style="border:1px solid var(--line);border-radius:20px;padding:4px 10px;background:transparent"><option value="">All processes</option>${S.processes.map(p => `<option value="${p.id}" ${doneFilter.proc === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__personal" ${doneFilter.proc === '__personal' ? 'selected' : ''}>Personal</option></select>
   ${doneFilter.period === 'custom' ? `<label class="note">From <input type="date" data-act="dffrom" value="${doneFilter.from}"></label><label class="note">To <input type="date" data-act="dfto" value="${doneFilter.to}"></label>` : ''}</div>
   <p class="note">${rng} · ${its.length} done</p>
@@ -456,6 +456,7 @@ function doneRange(){
   if (p === 'yest') return [today - DAY, today];
   if (p === 'lweek') { const m = monday(now()); return [m - 7 * DAY, m]; }
   if (p === 'month') return [today - 30 * DAY, today + DAY];
+  if (p === 'all') return [0, Infinity];
   if (doneFilter.from && doneFilter.to) { const a = new Date(parseDay(doneFilter.from)).setHours(0, 0, 0, 0), b = new Date(parseDay(doneFilter.to)).setHours(0, 0, 0, 0) + DAY; return a <= b ? [a, b] : [b - DAY, a + DAY]; }
   return [0, Infinity];
 }
