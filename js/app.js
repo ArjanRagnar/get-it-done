@@ -38,6 +38,7 @@ const waiting = i => !!i.bucket && !locked(i) && !i.done && i.firstBucketedAt &&
 const dOverdue = d => d.sched && d.status !== 'Done' && now() > dayEnd(d.sched.at);
 const dStatus = d => d.status === 'Done' ? 'Done' : dOverdue(d) ? 'Overdue' : (d.status || (d.planned ? 'Date set' : 'Date pending'));
 const tops = () => S.items.filter(i => isTop(i) && i.status !== 'deleted');
+const peopleAZ = () => S.people.filter(p => !p.deleted).sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}));
 const needsProc = i => !i.process && !i.personal;
 const nextOcc = (t, r) => { const d = new Date(t); if (r === 'daily') d.setDate(d.getDate() + 1); else if (r === 'weekly') d.setDate(d.getDate() + 7); else if (r === 'monthly') d.setMonth(d.getMonth() + 1); else if (r === 'yearly') d.setFullYear(d.getFullYear() + 1); return +d; };
 
@@ -471,7 +472,7 @@ function vPeople(){
   };
   const col = (title, addId, addPh, addAct, rows, extra = '') => `<section class="pcol"><div class="pcol-h"><h2>${title}</h2><span class="note">${rows.length}</span></div>
     <div class="inline"><input id="${addId}" placeholder="${addPh}">${extra}<button class="btn pri" data-act="${addAct}">Add</button></div><div class="plist">${rows.join('') || '<span class="empty-s">None yet</span>'}</div></section>`;
-  const people = S.people.filter(p => !p.deleted).map(p => { const s = stats(p); return `<div class="prow"><div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="b warn">inactive</span>'}
+  const people = peopleAZ().map(p => { const s = stats(p); return `<div class="prow"><div><b>${esc(p.name)}</b>${p.active ? '' : ' <span class="b warn">inactive</span>'}
     <small>${p.email ? esc(p.email) : 'no email'}</small><small>${s.total} delegated · ${s.open} open · ${s.ontime} on time · ${s.late} late${s.late ? ` (avg ${s.delay} days)` : ''}</small>${!p.active && s.open ? `<small style="color:var(--urgent)">${s.open} open item${s.open === 1 ? '' : 's'} need reassigning</small>` : ''}</div>
     <div class="pbtns"><button class="btn sm" data-act="renamep" data-id="${p.id}">Edit</button><button class="btn sm" data-act="togglep" data-id="${p.id}">${p.active ? 'Make inactive' : 'Make active'}</button><button class="btn sm danger" data-act="delp" data-id="${p.id}">Delete</button></div></div>`; });
   const places = S.places.map(l => `<div class="prow"><div><b>${esc(l.name)}</b><small>${S.items.filter(i => i.place === l.id && live(i)).length} items</small></div><div class="pbtns"><button class="btn sm" data-act="renamel" data-id="${l.id}">Rename</button></div></div>`);
@@ -728,7 +729,7 @@ function delegateModal(i){
       ${!i.bucket ? '<p class="note">This item isn\'t in a bucket yet: the tasks are added to Google when it moves into one.</p>' : ''}
       ${needsProc(i) ? procField(i) : ''}
       <div class="dl-search"><span aria-hidden="true">🔍</span><label class="sr" for="m-dq">Find a person</label><input id="m-dq" type="search" autocomplete="off" placeholder="Find a person by name or email"></div>
-      <div class="dl-list">${S.people.filter(p => !p.deleted).map(p => { const x = i.delegates.find(y => y.pid === p.id); if (!p.active && !x) return '';
+      <div class="dl-list">${peopleAZ().map(p => { const x = i.delegates.find(y => y.pid === p.id); if (!p.active && !x) return '';
         const da = x && (x.sched || x.planned), v = da ? isoDay(da.at) : '', on = !!x;
         return `<div class="dl-row ${on ? 'on' : ''}" data-find="${esc((p.name + ' ' + (p.email || '')).toLowerCase())}">
           <label class="dl-who"><input type="checkbox" class="m-dp" value="${p.id}" ${on ? 'checked' : ''}><span class="dl-n">${esc(p.name)}</span>${p.active ? '' : '<span class="b warn">inactive</span>'}<span class="dl-e">${p.email ? esc(p.email) : 'no email'}</span></label>
@@ -1573,7 +1574,7 @@ function stampItems(){
 }
 function dBoxes(){
   const M = gMode();
-  if (M === 'person') return [{id: '__me', name: 'Me', sub: 'not delegated', me: true}].concat(S.people.filter(p => !p.deleted).map(p => ({id: p.id, name: p.name, sub: 'delegated', person: true})));
+  if (M === 'person') return [{id: '__me', name: 'Me', sub: 'not delegated', me: true}].concat(peopleAZ().map(p => ({id: p.id, name: p.name, sub: 'delegated', person: true})));
   return [{id: '__un', name: M === 'process' ? 'No process' : 'Unbucketed', sub: 'needs sorting', uns: true}]
     .concat(orderedGroups().map(g => Object.assign({}, g, {sub: M === 'process' ? (g.id === '__personal' ? 'personal' : 'process') : 'bucket'})));
 }
