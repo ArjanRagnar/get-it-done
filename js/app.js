@@ -623,20 +623,22 @@ function emailModal(){
         <div class="f"><label>Link (optional)</label><input type="url" id="m-link" placeholder="https://mail.google.com/…"></div></div>
       <div class="f"><label>Title (what the item is called; starts as the subject)</label><input type="text" id="m-title" value="${esc(pre.text)}"></div>
       <div class="f"><label>Explanation (what needs to be done)</label><textarea id="m-expl" rows="2">${esc(pre.expl)}</textarea></div>
+      <button type="button" class="btn sm" id="m-moret" aria-expanded="${qbm.open}">${qbm.open ? 'Fewer details ▴' : 'More details ▾'}</button><div id="m-more">${qbm.open ? moreDetails() : ''}</div>
       ${pre.atts.length ? `<p class="note">The ${pre.atts.length} photo/voice note${pre.atts.length === 1 ? '' : 's'} from the capture bar will be added too.</p>` : ''}
       <p class="note">“Find in Gmail” searches for the subject around the date received.</p>`,
     onOk: o => {
       const subject = o.querySelector('#m-sub').value.trim(); if (!subject) { toast('Paste the email subject'); return false; }
       const title = o.querySelector('#m-title').value.trim() || subject, expl = o.querySelector('#m-expl').value.trim();
+      const m = qbm.open ? Object.assign({}, qbm) : {}, bad = qbCheck(m, expl); if (bad) { toast(bad); return false; }
       const a = {type: 'email', subject, date: o.querySelector('#m-date').value || isoDay(now()), link: o.querySelector('#m-link').value.trim()};
-      const extra = pre.atts.slice(), clearBar = () => { if (typeof qb !== 'undefined') { qb.text = ''; qb.expl = ''; qb.atts = []; } };
+      const extra = pre.atts.slice(), clearBar = () => { if (typeof qb !== 'undefined') { qb.text = ''; qb.expl = ''; qb.atts = []; } Object.assign(qbm, {urgent: false, deleg: false, sched: false}); };
       const ex = findSubject(subject);
-      const create = () => { S.items.push(base({text: title, expl, atts: [a, ...extra]})); clearBar(); commit('Email added to the brain dump'); };
-      if (!ex) { create(); return; }
+      const create = later => { const it = base({text: title, expl, atts: [a, ...extra]}); qbApply(it, m); clearBar(); commit(m.bucket ? `Email added to ${bname(m.bucket)}` : 'Email added to the brain dump'); qbAfter(it, m, later); };
+      if (!ex) { create(true); return; }
       setTimeout(() => {
         modal.alts = {alt1: create};
         modal({title: 'This subject already exists', ok: 'Attach to it', extra: '<button class="btn" data-m="alt1">Create a new item</button>',
-          body: `<p>“${esc(subject)}” is already on <b>${esc(ex.text)}</b>. Attach this email to that item instead? (Your title and explanation are kept only if you create a new item.)</p>`,
+          body: `<p>“${esc(subject)}” is already on <b>${esc(ex.text)}</b>. Attach this email to that item instead? (Your title, explanation and more details are kept only if you create a new item.)</p>`,
           onOk: () => { if (locked(ex)) { toast('That item is scheduled (locked). Unschedule it first, or create a new item.'); return; } ex.atts.push(a, ...extra); ex.edited = true; logItem(ex.id, 'edit', `Email added: "${subject}"`); clearBar(); commit('Email attached'); setTimeout(() => afterEditPrompt(ex), 0); }});
       }, 0);
     }});
@@ -644,6 +646,12 @@ function emailModal(){
   const sub = ov.querySelector('#m-sub'), tt = ov.querySelector('#m-title'); let own = !!tt.value;
   tt.addEventListener('input', () => { own = !!tt.value; });
   sub.addEventListener('input', () => { if (!own) tt.value = sub.value; });
+  // More details inside this pop-up (same settings as the capture bar's)
+  const mb = ov.querySelector('#m-more'), mt = ov.querySelector('#m-moret');
+  const redraw = () => { mb.innerHTML = qbm.open ? moreDetails() : ''; mt.textContent = qbm.open ? 'Fewer details ▴' : 'More details ▾'; mt.setAttribute('aria-expanded', qbm.open); const ok = ov.querySelector('[data-m=ok]'); if (ok) ok.textContent = qbm.open && qbm.bucket ? 'Add to ' + bname(qbm.bucket) : 'Add to brain dump'; };
+  mt.addEventListener('click', () => { qbm.open = !qbm.open; redraw(); render(); });
+  mb.addEventListener('change', () => setTimeout(redraw, 0));
+  redraw();
 }
 function mergeFlow(){
   const its = [...sel].map(get).filter(Boolean);
@@ -1153,23 +1161,35 @@ function qbAdd(){
   const text = qb.text.trim(), expl = qb.expl.trim();
   if (!text && !qb.atts.length) { const el = $('#qb-text'); el && el.focus(); return toast('Type something first'); }
   const m = qbm.open ? Object.assign({}, qbm) : {};
-  if (m.bucket && !expl) { const el = $('#qb-expl'); el && el.focus(); return toast('Add an explanation to put it straight into a bucket'); }
-  if (m.kind === 'work' && !m.proc) return toast('Choose a process for a work item');
-  if (m.sched && !m.bucket) return toast('Choose a bucket to schedule it now');
+  const bad = qbCheck(m, expl); if (bad) { if (bad.includes('explanation')) { const el = $('#qb-expl'); el && el.focus(); } return toast(bad); }
   const it = base({text: text || (qb.atts[0].type === 'photo' ? 'Photo' : 'Voice note'), expl, atts: qb.atts});
+  qbApply(it, m);
+  qb = {text: '', expl: '', atts: []}; Object.assign(qbm, {urgent: false, deleg: false, sched: false});
+  commit(m.bucket ? `Added to ${bname(m.bucket)}` : 'Added to the brain dump');
+  if (!qbAfter(it, m)) setTimeout(() => { const el = $('#qb-text'); el && el.focus(); }, 0);
+}
+/* More details, shared by the capture bar and the Add email pop-up */
+function qbCheck(m, expl){
+  if (m.bucket && !expl) return 'Add an explanation to put it straight into a bucket';
+  if (m.kind === 'work' && !m.proc) return 'Choose a process for a work item';
+  if (m.sched && !m.bucket) return 'Choose a bucket to schedule it now';
+  return '';
+}
+function qbApply(it, m){
   if (m.urgent) it.urgent = true;
   if (m.kind === 'personal') it.personal = true; else if (m.kind === 'work') it.process = m.proc;
   if (m.place) it.place = m.place;
   if (m.bucket) { it.bucket = m.bucket; it.firstBucketedAt = now(); }
   S.items.push(it);
   if (m.bucket) logBucket(`"${it.text}" moved from the brain dump to ${bname(m.bucket)}`);
-  const thenDeleg = m.deleg, thenSched = m.sched;
-  qb = {text: '', expl: '', atts: []}; Object.assign(qbm, {urgent: false, deleg: false, sched: false});
-  commit(m.bucket ? `Added to ${bname(m.bucket)}` : 'Added to the brain dump');
-  if (thenDeleg && thenSched) { modal.after = () => scheduleModal(it); delegateModal(it); }
-  else if (thenDeleg) delegateModal(it);
-  else if (thenSched) scheduleModal(it);
-  else setTimeout(() => { const el = $('#qb-text'); el && el.focus(); }, 0);
+}
+// opens Delegate and/or Schedule after adding; viaAfter = called from inside another pop-up
+function qbAfter(it, m, viaAfter){
+  const go = f => { if (viaAfter) modal.after = f; else f(); };
+  if (m.deleg && m.sched) { go(() => { modal.after = () => scheduleModal(it); delegateModal(it); }); return true; }
+  if (m.deleg) { go(() => delegateModal(it)); return true; }
+  if (m.sched) { go(() => scheduleModal(it)); return true; }
+  return false;
 }
 async function qbRecord(){
   if (qbRec) { qbRec.stop(); return; }
