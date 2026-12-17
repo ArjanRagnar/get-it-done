@@ -470,3 +470,4 @@ html[data-theme="dark"] .seg2 button.on{background:var(--card)}
 @media (max-width:600px){.dcols{grid-template-columns:1fr}.dpane.ph{margin-bottom:2px}.board-top .bt-l{width:100%}}
 html[data-theme="dark"] .seg2{background:var(--paper)}
 .chips input[type=date]{border:1px solid var(--line);border-radius:9px;padding:4px 6px;background:var(--card);margin-left:4px}
+.m-err{color:var(--urgent);font-weight:600;font-size:13.5px;margin:6px 0 0}.m-err:empty{display:none}

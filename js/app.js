@@ -42,7 +42,7 @@ const peopleAZ = () => S.people.filter(p => !p.deleted).sort((a, b) => a.name.lo
 const needsProc = i => !i.process && !i.personal;
 const nextOcc = (t, r) => { const d = new Date(t); if (r === 'daily') d.setDate(d.getDate() + 1); else if (r === 'weekly') d.setDate(d.getDate() + 7); else if (r === 'monthly') d.setMonth(d.getMonth() + 1); else if (r === 'yearly') d.setFullYear(d.getFullYear() + 1); return +d; };
 
-function save(){ stampItems(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} queueSync(); }
+function save(){ stampItems(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { if (!save.warned) { save.warned = true; setTimeout(() => toast('This device\'s storage is full, so changes are only being kept in Google Drive. Large photos or voice notes are the likely cause.'), 400); } } queueSync(); }
 function load(){ try { const r = localStorage.getItem(KEY); return r ? JSON.parse(r) : null; } catch (e) { return null; } }
 function toast(m, act){ const t = $('#toast'); t.innerHTML = ''; t.appendChild(document.createTextNode(m)); t.classList.toggle('act', !!act);
   if (act) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tbtn'; b.textContent = act.label; b.onclick = () => { t.classList.remove('on'); act.fn(); }; t.appendChild(b); }
@@ -187,7 +187,7 @@ function gmailUrl(a){
 }
 function findSubject(subj){
   const k = subj.trim().toLowerCase();
-  return S.items.find(i => i.status !== 'deleted' && i.atts.some(a => a.type === 'email' && a.subject.trim().toLowerCase() === k));
+  return S.items.find(i => i.status !== 'deleted' && open_(i) && i.atts.some(a => a.type === 'email' && a.subject.trim().toLowerCase() === k)); // done items don't count
 }
 
 /* ---------- counts ---------- */
@@ -625,21 +625,25 @@ function emailModal(){
       <div class="f"><label>Explanation (what needs to be done)</label><textarea id="m-expl" rows="2">${esc(pre.expl)}</textarea></div>
       <button type="button" class="btn sm" id="m-moret" aria-expanded="${qbm.open}">${qbm.open ? 'Fewer details ▴' : 'More details ▾'}</button><div id="m-more">${qbm.open ? moreDetails() : ''}</div>
       ${pre.atts.length ? `<p class="note">The ${pre.atts.length} photo/voice note${pre.atts.length === 1 ? '' : 's'} from the capture bar will be added too.</p>` : ''}
-      <p class="note">“Find in Gmail” searches for the subject around the date received.</p>`,
+      <p class="note">“Find in Gmail” searches for the subject around the date received.</p><p class="m-err" id="m-err" role="alert"></p>`,
     onOk: o => {
-      const subject = o.querySelector('#m-sub').value.trim(); if (!subject) { toast('Paste the email subject'); return false; }
+      const err = t => { const e = o.querySelector('#m-err'); e.textContent = t; e.scrollIntoView({block: 'nearest'}); toast(t); return false; };
+      const subject = o.querySelector('#m-sub').value.trim(); if (!subject) return err('Paste the email subject');
       const title = o.querySelector('#m-title').value.trim() || subject, expl = o.querySelector('#m-expl').value.trim();
-      const m = qbm.open ? Object.assign({}, qbm) : {}, bad = qbCheck(m, expl); if (bad) { toast(bad); return false; }
+      const m = qbm.open ? Object.assign({}, qbm) : {}, bad = qbCheck(m, expl); if (bad) return err(bad + (m.bucket && !expl ? ' (or set the bucket back to Brain dump under More details).' : '.'));
       const a = {type: 'email', subject, date: o.querySelector('#m-date').value || isoDay(now()), link: o.querySelector('#m-link').value.trim()};
       const extra = pre.atts.slice(), clearBar = () => { if (typeof qb !== 'undefined') { qb.text = ''; qb.expl = ''; qb.atts = []; } Object.assign(qbm, {urgent: false, deleg: false, sched: false}); };
       const ex = findSubject(subject);
       const create = later => { const it = base({text: title, expl, atts: [a, ...extra]}); qbApply(it, m); clearBar(); commit(m.bucket ? `Email added to ${bname(m.bucket)}` : 'Email added to the brain dump'); qbAfter(it, m, later); };
       if (!ex) { create(true); return; }
       setTimeout(() => {
-        modal.alts = {alt1: create};
-        modal({title: 'This subject already exists', ok: 'Attach to it', extra: '<button class="btn" data-m="alt1">Create a new item</button>',
-          body: `<p>“${esc(subject)}” is already on <b>${esc(ex.text)}</b>. Attach this email to that item instead? (Your title, explanation and more details are kept only if you create a new item.)</p>`,
-          onOk: () => { if (locked(ex)) { toast('That item is scheduled (locked). Unschedule it first, or create a new item.'); return; } ex.atts.push(a, ...extra); ex.edited = true; logItem(ex.id, 'edit', `Email added: "${subject}"`); clearBar(); commit('Email attached'); setTimeout(() => afterEditPrompt(ex), 0); }});
+        const attach = () => { ex.atts.push(a, ...extra); ex.edited = true; logItem(ex.id, 'edit', `Email added: "${subject}"`); clearBar(); commit(`Email attached to "${ex.text}"`); setTimeout(() => afterEditPrompt(ex), 0); };
+        const where = ex.bucket ? 'in ' + bname(ex.bucket) : 'in the brain dump';
+        modal.alts = locked(ex) ? {} : {alt1: attach};
+        modal({title: 'This subject is already on an open item', ok: 'Create a new item', extra: locked(ex) ? '' : '<button class="btn" data-m="alt1">Attach to that item</button>',
+          body: `<p>“${esc(subject)}” is already on <b>${esc(ex.text)}</b> (${where}${locked(ex) ? ', scheduled' : ''}).</p>
+            <p class="note">${locked(ex) ? 'That item is scheduled, so the email can only go on a new item.' : 'Attaching adds the email to that item only; your title, explanation and more details are used only for a new item.'}</p>`,
+          onOk: () => { create(true); }});
       }, 0);
     }});
   // the title follows the subject until you type your own
